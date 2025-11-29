@@ -1,0 +1,351 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: boston-housing-pipeline-
+  annotations: {pipelines.kubeflow.org/kfp_sdk_version: 1.8.22, pipelines.kubeflow.org/pipeline_compilation_time: '2025-11-29T23:45:31.190052',
+    pipelines.kubeflow.org/pipeline_spec: '{"description": "A simple MLOps pipeline",
+      "inputs": [{"name": "url", "type": "String"}], "name": "Boston Housing Pipeline"}'}
+  labels: {pipelines.kubeflow.org/kfp_sdk_version: 1.8.22}
+spec:
+  entrypoint: boston-housing-pipeline
+  templates:
+  - name: boston-housing-pipeline
+    inputs:
+      parameters:
+      - {name: url}
+    dag:
+      tasks:
+      - name: evaluate-model
+        template: evaluate-model
+        dependencies: [preprocess-data, train-model]
+        arguments:
+          artifacts:
+          - {name: preprocess-data-test_csv, from: '{{tasks.preprocess-data.outputs.artifacts.preprocess-data-test_csv}}'}
+          - {name: train-model-model_pkl, from: '{{tasks.train-model.outputs.artifacts.train-model-model_pkl}}'}
+      - name: load-data
+        template: load-data
+        arguments:
+          parameters:
+          - {name: url, value: '{{inputs.parameters.url}}'}
+      - name: preprocess-data
+        template: preprocess-data
+        dependencies: [load-data]
+        arguments:
+          artifacts:
+          - {name: load-data-output_csv, from: '{{tasks.load-data.outputs.artifacts.load-data-output_csv}}'}
+      - name: train-model
+        template: train-model
+        dependencies: [preprocess-data]
+        arguments:
+          artifacts:
+          - {name: preprocess-data-train_csv, from: '{{tasks.preprocess-data.outputs.artifacts.preprocess-data-train_csv}}'}
+  - name: evaluate-model
+    container:
+      args: [--test-csv, /tmp/inputs/test_csv/data, --model-pkl, /tmp/inputs/model_pkl/data,
+        --metrics, /tmp/outputs/metrics/data]
+      command:
+      - sh
+      - -c
+      - (PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+        'pandas' 'scikit-learn' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip
+        install --quiet --no-warn-script-location 'pandas' 'scikit-learn' --user)
+        && "$0" "$@"
+      - sh
+      - -ec
+      - |
+        program_path=$(mktemp)
+        printf "%s" "$0" > "$program_path"
+        python3 -u "$program_path" "$@"
+      - |
+        def _make_parent_dirs_and_return_path(file_path: str):
+            import os
+            os.makedirs(os.path.dirname(file_path), exist_ok=True)
+            return file_path
+
+        def evaluate_model(test_csv,
+                           model_pkl,
+                           metrics_file):
+            import pandas as pd
+            import pickle
+            from sklearn.metrics import r2_score
+
+            df = pd.read_csv(test_csv)
+            X = df.drop(columns=['medv'])
+            y = df['medv']
+
+            with open(model_pkl, 'rb') as f:
+                model = pickle.load(f)
+
+            y_pred = model.predict(X)
+            score = r2_score(y, y_pred)
+
+            with open(metrics_file, 'w') as f:
+                f.write(f"R2 Score: {score}")
+            print(f"Model R2 Score: {score}")
+
+        import argparse
+        _parser = argparse.ArgumentParser(prog='Evaluate model', description='')
+        _parser.add_argument("--test-csv", dest="test_csv", type=str, required=True, default=argparse.SUPPRESS)
+        _parser.add_argument("--model-pkl", dest="model_pkl", type=str, required=True, default=argparse.SUPPRESS)
+        _parser.add_argument("--metrics", dest="metrics_file", type=_make_parent_dirs_and_return_path, required=True, default=argparse.SUPPRESS)
+        _parsed_args = vars(_parser.parse_args())
+
+        _outputs = evaluate_model(**_parsed_args)
+      image: python:3.9
+    inputs:
+      artifacts:
+      - {name: train-model-model_pkl, path: /tmp/inputs/model_pkl/data}
+      - {name: preprocess-data-test_csv, path: /tmp/inputs/test_csv/data}
+    outputs:
+      artifacts:
+      - {name: evaluate-model-metrics, path: /tmp/outputs/metrics/data}
+    metadata:
+      labels:
+        pipelines.kubeflow.org/kfp_sdk_version: 1.8.22
+        pipelines.kubeflow.org/pipeline-sdk-type: kfp
+        pipelines.kubeflow.org/enable_caching: "true"
+      annotations: {pipelines.kubeflow.org/component_spec: '{"implementation": {"container":
+          {"args": ["--test-csv", {"inputPath": "test_csv"}, "--model-pkl", {"inputPath":
+          "model_pkl"}, "--metrics", {"outputPath": "metrics"}], "command": ["sh",
+          "-c", "(PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+          ''pandas'' ''scikit-learn'' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m
+          pip install --quiet --no-warn-script-location ''pandas'' ''scikit-learn''
+          --user) && \"$0\" \"$@\"", "sh", "-ec", "program_path=$(mktemp)\nprintf
+          \"%s\" \"$0\" > \"$program_path\"\npython3 -u \"$program_path\" \"$@\"\n",
+          "def _make_parent_dirs_and_return_path(file_path: str):\n    import os\n    os.makedirs(os.path.dirname(file_path),
+          exist_ok=True)\n    return file_path\n\ndef evaluate_model(test_csv,\n                   model_pkl,\n                   metrics_file):\n    import
+          pandas as pd\n    import pickle\n    from sklearn.metrics import r2_score\n\n    df
+          = pd.read_csv(test_csv)\n    X = df.drop(columns=[''medv''])\n    y = df[''medv'']\n\n    with
+          open(model_pkl, ''rb'') as f:\n        model = pickle.load(f)\n\n    y_pred
+          = model.predict(X)\n    score = r2_score(y, y_pred)\n\n    with open(metrics_file,
+          ''w'') as f:\n        f.write(f\"R2 Score: {score}\")\n    print(f\"Model
+          R2 Score: {score}\")\n\nimport argparse\n_parser = argparse.ArgumentParser(prog=''Evaluate
+          model'', description='''')\n_parser.add_argument(\"--test-csv\", dest=\"test_csv\",
+          type=str, required=True, default=argparse.SUPPRESS)\n_parser.add_argument(\"--model-pkl\",
+          dest=\"model_pkl\", type=str, required=True, default=argparse.SUPPRESS)\n_parser.add_argument(\"--metrics\",
+          dest=\"metrics_file\", type=_make_parent_dirs_and_return_path, required=True,
+          default=argparse.SUPPRESS)\n_parsed_args = vars(_parser.parse_args())\n\n_outputs
+          = evaluate_model(**_parsed_args)\n"], "image": "python:3.9"}}, "inputs":
+          [{"name": "test_csv", "type": "String"}, {"name": "model_pkl", "type": "String"}],
+          "name": "Evaluate model", "outputs": [{"name": "metrics", "type": "String"}]}',
+        pipelines.kubeflow.org/component_ref: '{"digest": "51ae37b8abcc64184009ec56510ff2f8aec9039ae5c97c8474c417e0979ec30a",
+          "url": "components/evaluate_model.yaml"}'}
+  - name: load-data
+    container:
+      args: [--url, '{{inputs.parameters.url}}', --output-csv, /tmp/outputs/output_csv/data]
+      command:
+      - sh
+      - -c
+      - (PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+        'pandas' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet
+        --no-warn-script-location 'pandas' --user) && "$0" "$@"
+      - sh
+      - -ec
+      - |
+        program_path=$(mktemp)
+        printf "%s" "$0" > "$program_path"
+        python3 -u "$program_path" "$@"
+      - |
+        def _make_parent_dirs_and_return_path(file_path: str):
+            import os
+            os.makedirs(os.path.dirname(file_path), exist_ok=True)
+            return file_path
+
+        def load_data(url, output_csv):
+            import pandas as pd
+            df = pd.read_csv(url)
+            df.to_csv(output_csv, index=False)
+
+        import argparse
+        _parser = argparse.ArgumentParser(prog='Load data', description='')
+        _parser.add_argument("--url", dest="url", type=str, required=True, default=argparse.SUPPRESS)
+        _parser.add_argument("--output-csv", dest="output_csv", type=_make_parent_dirs_and_return_path, required=True, default=argparse.SUPPRESS)
+        _parsed_args = vars(_parser.parse_args())
+
+        _outputs = load_data(**_parsed_args)
+      image: python:3.9
+    inputs:
+      parameters:
+      - {name: url}
+    outputs:
+      artifacts:
+      - {name: load-data-output_csv, path: /tmp/outputs/output_csv/data}
+    metadata:
+      labels:
+        pipelines.kubeflow.org/kfp_sdk_version: 1.8.22
+        pipelines.kubeflow.org/pipeline-sdk-type: kfp
+        pipelines.kubeflow.org/enable_caching: "true"
+      annotations: {pipelines.kubeflow.org/component_spec: '{"implementation": {"container":
+          {"args": ["--url", {"inputValue": "url"}, "--output-csv", {"outputPath":
+          "output_csv"}], "command": ["sh", "-c", "(PIP_DISABLE_PIP_VERSION_CHECK=1
+          python3 -m pip install --quiet --no-warn-script-location ''pandas'' || PIP_DISABLE_PIP_VERSION_CHECK=1
+          python3 -m pip install --quiet --no-warn-script-location ''pandas'' --user)
+          && \"$0\" \"$@\"", "sh", "-ec", "program_path=$(mktemp)\nprintf \"%s\" \"$0\"
+          > \"$program_path\"\npython3 -u \"$program_path\" \"$@\"\n", "def _make_parent_dirs_and_return_path(file_path:
+          str):\n    import os\n    os.makedirs(os.path.dirname(file_path), exist_ok=True)\n    return
+          file_path\n\ndef load_data(url, output_csv):\n    import pandas as pd\n    df
+          = pd.read_csv(url)\n    df.to_csv(output_csv, index=False)\n\nimport argparse\n_parser
+          = argparse.ArgumentParser(prog=''Load data'', description='''')\n_parser.add_argument(\"--url\",
+          dest=\"url\", type=str, required=True, default=argparse.SUPPRESS)\n_parser.add_argument(\"--output-csv\",
+          dest=\"output_csv\", type=_make_parent_dirs_and_return_path, required=True,
+          default=argparse.SUPPRESS)\n_parsed_args = vars(_parser.parse_args())\n\n_outputs
+          = load_data(**_parsed_args)\n"], "image": "python:3.9"}}, "inputs": [{"name":
+          "url", "type": "String"}], "name": "Load data", "outputs": [{"name": "output_csv",
+          "type": "String"}]}', pipelines.kubeflow.org/component_ref: '{"digest":
+          "c5a3d9a6e2a499852ab53c29efd52e58a617f3863d2fec8aa47a22554666b6d5", "url":
+          "components/load_data.yaml"}', pipelines.kubeflow.org/arguments.parameters: '{"url":
+          "{{inputs.parameters.url}}"}'}
+  - name: preprocess-data
+    container:
+      args: [--input-csv, /tmp/inputs/input_csv/data, --train-csv, /tmp/outputs/train_csv/data,
+        --test-csv, /tmp/outputs/test_csv/data]
+      command:
+      - sh
+      - -c
+      - (PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+        'pandas' 'scikit-learn' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip
+        install --quiet --no-warn-script-location 'pandas' 'scikit-learn' --user)
+        && "$0" "$@"
+      - sh
+      - -ec
+      - |
+        program_path=$(mktemp)
+        printf "%s" "$0" > "$program_path"
+        python3 -u "$program_path" "$@"
+      - "def _make_parent_dirs_and_return_path(file_path: str):\n    import os\n \
+        \   os.makedirs(os.path.dirname(file_path), exist_ok=True)\n    return file_path\n\
+        \ndef preprocess_data(input_csv, \n                    train_csv,\n      \
+        \              test_csv):\n    import pandas as pd\n    from sklearn.model_selection\
+        \ import train_test_split\n\n    df = pd.read_csv(input_csv)\n    # Simple\
+        \ cleaning: drop missing values\n    df.dropna(inplace=True)\n\n    train,\
+        \ test = train_test_split(df, test_size=0.2, random_state=42)\n    train.to_csv(train_csv,\
+        \ index=False)\n    test.to_csv(test_csv, index=False)\n\nimport argparse\n\
+        _parser = argparse.ArgumentParser(prog='Preprocess data', description='')\n\
+        _parser.add_argument(\"--input-csv\", dest=\"input_csv\", type=str, required=True,\
+        \ default=argparse.SUPPRESS)\n_parser.add_argument(\"--train-csv\", dest=\"\
+        train_csv\", type=_make_parent_dirs_and_return_path, required=True, default=argparse.SUPPRESS)\n\
+        _parser.add_argument(\"--test-csv\", dest=\"test_csv\", type=_make_parent_dirs_and_return_path,\
+        \ required=True, default=argparse.SUPPRESS)\n_parsed_args = vars(_parser.parse_args())\n\
+        \n_outputs = preprocess_data(**_parsed_args)\n"
+      image: python:3.9
+    inputs:
+      artifacts:
+      - {name: load-data-output_csv, path: /tmp/inputs/input_csv/data}
+    outputs:
+      artifacts:
+      - {name: preprocess-data-test_csv, path: /tmp/outputs/test_csv/data}
+      - {name: preprocess-data-train_csv, path: /tmp/outputs/train_csv/data}
+    metadata:
+      labels:
+        pipelines.kubeflow.org/kfp_sdk_version: 1.8.22
+        pipelines.kubeflow.org/pipeline-sdk-type: kfp
+        pipelines.kubeflow.org/enable_caching: "true"
+      annotations: {pipelines.kubeflow.org/component_spec: '{"implementation": {"container":
+          {"args": ["--input-csv", {"inputPath": "input_csv"}, "--train-csv", {"outputPath":
+          "train_csv"}, "--test-csv", {"outputPath": "test_csv"}], "command": ["sh",
+          "-c", "(PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+          ''pandas'' ''scikit-learn'' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m
+          pip install --quiet --no-warn-script-location ''pandas'' ''scikit-learn''
+          --user) && \"$0\" \"$@\"", "sh", "-ec", "program_path=$(mktemp)\nprintf
+          \"%s\" \"$0\" > \"$program_path\"\npython3 -u \"$program_path\" \"$@\"\n",
+          "def _make_parent_dirs_and_return_path(file_path: str):\n    import os\n    os.makedirs(os.path.dirname(file_path),
+          exist_ok=True)\n    return file_path\n\ndef preprocess_data(input_csv, \n                    train_csv,\n                    test_csv):\n    import
+          pandas as pd\n    from sklearn.model_selection import train_test_split\n\n    df
+          = pd.read_csv(input_csv)\n    # Simple cleaning: drop missing values\n    df.dropna(inplace=True)\n\n    train,
+          test = train_test_split(df, test_size=0.2, random_state=42)\n    train.to_csv(train_csv,
+          index=False)\n    test.to_csv(test_csv, index=False)\n\nimport argparse\n_parser
+          = argparse.ArgumentParser(prog=''Preprocess data'', description='''')\n_parser.add_argument(\"--input-csv\",
+          dest=\"input_csv\", type=str, required=True, default=argparse.SUPPRESS)\n_parser.add_argument(\"--train-csv\",
+          dest=\"train_csv\", type=_make_parent_dirs_and_return_path, required=True,
+          default=argparse.SUPPRESS)\n_parser.add_argument(\"--test-csv\", dest=\"test_csv\",
+          type=_make_parent_dirs_and_return_path, required=True, default=argparse.SUPPRESS)\n_parsed_args
+          = vars(_parser.parse_args())\n\n_outputs = preprocess_data(**_parsed_args)\n"],
+          "image": "python:3.9"}}, "inputs": [{"name": "input_csv", "type": "String"}],
+          "name": "Preprocess data", "outputs": [{"name": "train_csv", "type": "String"},
+          {"name": "test_csv", "type": "String"}]}', pipelines.kubeflow.org/component_ref: '{"digest":
+          "69b33665249a4579e70502243859330db7fd03f53722edec58630114443c5ba8", "url":
+          "components/preprocess_data.yaml"}'}
+  - name: train-model
+    container:
+      args: [--train-csv, /tmp/inputs/train_csv/data, --model-pkl, /tmp/outputs/model_pkl/data]
+      command:
+      - sh
+      - -c
+      - (PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+        'pandas' 'scikit-learn' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip
+        install --quiet --no-warn-script-location 'pandas' 'scikit-learn' --user)
+        && "$0" "$@"
+      - sh
+      - -ec
+      - |
+        program_path=$(mktemp)
+        printf "%s" "$0" > "$program_path"
+        python3 -u "$program_path" "$@"
+      - |
+        def _make_parent_dirs_and_return_path(file_path: str):
+            import os
+            os.makedirs(os.path.dirname(file_path), exist_ok=True)
+            return file_path
+
+        def train_model(train_csv,
+                        model_pkl):
+            import pandas as pd
+            import pickle
+            from sklearn.ensemble import RandomForestRegressor
+
+            df = pd.read_csv(train_csv)
+            X = df.drop(columns=['medv']) # Assuming Boston dataset target is 'medv'
+            y = df['medv']
+
+            model = RandomForestRegressor(n_estimators=100)
+            model.fit(X, y)
+
+            with open(model_pkl, 'wb') as f:
+                pickle.dump(model, f)
+
+        import argparse
+        _parser = argparse.ArgumentParser(prog='Train model', description='')
+        _parser.add_argument("--train-csv", dest="train_csv", type=str, required=True, default=argparse.SUPPRESS)
+        _parser.add_argument("--model-pkl", dest="model_pkl", type=_make_parent_dirs_and_return_path, required=True, default=argparse.SUPPRESS)
+        _parsed_args = vars(_parser.parse_args())
+
+        _outputs = train_model(**_parsed_args)
+      image: python:3.9
+    inputs:
+      artifacts:
+      - {name: preprocess-data-train_csv, path: /tmp/inputs/train_csv/data}
+    outputs:
+      artifacts:
+      - {name: train-model-model_pkl, path: /tmp/outputs/model_pkl/data}
+    metadata:
+      labels:
+        pipelines.kubeflow.org/kfp_sdk_version: 1.8.22
+        pipelines.kubeflow.org/pipeline-sdk-type: kfp
+        pipelines.kubeflow.org/enable_caching: "true"
+      annotations: {pipelines.kubeflow.org/component_spec: '{"implementation": {"container":
+          {"args": ["--train-csv", {"inputPath": "train_csv"}, "--model-pkl", {"outputPath":
+          "model_pkl"}], "command": ["sh", "-c", "(PIP_DISABLE_PIP_VERSION_CHECK=1
+          python3 -m pip install --quiet --no-warn-script-location ''pandas'' ''scikit-learn''
+          || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+          ''pandas'' ''scikit-learn'' --user) && \"$0\" \"$@\"", "sh", "-ec", "program_path=$(mktemp)\nprintf
+          \"%s\" \"$0\" > \"$program_path\"\npython3 -u \"$program_path\" \"$@\"\n",
+          "def _make_parent_dirs_and_return_path(file_path: str):\n    import os\n    os.makedirs(os.path.dirname(file_path),
+          exist_ok=True)\n    return file_path\n\ndef train_model(train_csv,\n                model_pkl):\n    import
+          pandas as pd\n    import pickle\n    from sklearn.ensemble import RandomForestRegressor\n\n    df
+          = pd.read_csv(train_csv)\n    X = df.drop(columns=[''medv'']) # Assuming
+          Boston dataset target is ''medv''\n    y = df[''medv'']\n\n    model = RandomForestRegressor(n_estimators=100)\n    model.fit(X,
+          y)\n\n    with open(model_pkl, ''wb'') as f:\n        pickle.dump(model,
+          f)\n\nimport argparse\n_parser = argparse.ArgumentParser(prog=''Train model'',
+          description='''')\n_parser.add_argument(\"--train-csv\", dest=\"train_csv\",
+          type=str, required=True, default=argparse.SUPPRESS)\n_parser.add_argument(\"--model-pkl\",
+          dest=\"model_pkl\", type=_make_parent_dirs_and_return_path, required=True,
+          default=argparse.SUPPRESS)\n_parsed_args = vars(_parser.parse_args())\n\n_outputs
+          = train_model(**_parsed_args)\n"], "image": "python:3.9"}}, "inputs": [{"name":
+          "train_csv", "type": "String"}], "name": "Train model", "outputs": [{"name":
+          "model_pkl", "type": "String"}]}', pipelines.kubeflow.org/component_ref: '{"digest":
+          "bb571d7af0c9fbe87f7e08bb5865162478b79f2d6732b1d21486ab15557669c2", "url":
+          "components/train_model.yaml"}'}
+  arguments:
+    parameters:
+    - {name: url}
+  serviceAccountName: pipeline-runner

@@ -1,0 +1,42 @@
+name: Preprocess data
+inputs:
+- {name: input_csv, type: String}
+outputs:
+- {name: train_csv, type: String}
+- {name: test_csv, type: String}
+implementation:
+  container:
+    image: python:3.9
+    command:
+    - sh
+    - -c
+    - (PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+      'pandas' 'scikit-learn' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install
+      --quiet --no-warn-script-location 'pandas' 'scikit-learn' --user) && "$0" "$@"
+    - sh
+    - -ec
+    - |
+      program_path=$(mktemp)
+      printf "%s" "$0" > "$program_path"
+      python3 -u "$program_path" "$@"
+    - "def _make_parent_dirs_and_return_path(file_path: str):\n    import os\n   \
+      \ os.makedirs(os.path.dirname(file_path), exist_ok=True)\n    return file_path\n\
+      \ndef preprocess_data(input_csv, \n                    train_csv,\n        \
+      \            test_csv):\n    import pandas as pd\n    from sklearn.model_selection\
+      \ import train_test_split\n\n    df = pd.read_csv(input_csv)\n    # Simple cleaning:\
+      \ drop missing values\n    df.dropna(inplace=True)\n\n    train, test = train_test_split(df,\
+      \ test_size=0.2, random_state=42)\n    train.to_csv(train_csv, index=False)\n\
+      \    test.to_csv(test_csv, index=False)\n\nimport argparse\n_parser = argparse.ArgumentParser(prog='Preprocess\
+      \ data', description='')\n_parser.add_argument(\"--input-csv\", dest=\"input_csv\"\
+      , type=str, required=True, default=argparse.SUPPRESS)\n_parser.add_argument(\"\
+      --train-csv\", dest=\"train_csv\", type=_make_parent_dirs_and_return_path, required=True,\
+      \ default=argparse.SUPPRESS)\n_parser.add_argument(\"--test-csv\", dest=\"test_csv\"\
+      , type=_make_parent_dirs_and_return_path, required=True, default=argparse.SUPPRESS)\n\
+      _parsed_args = vars(_parser.parse_args())\n\n_outputs = preprocess_data(**_parsed_args)\n"
+    args:
+    - --input-csv
+    - {inputPath: input_csv}
+    - --train-csv
+    - {outputPath: train_csv}
+    - --test-csv
+    - {outputPath: test_csv}

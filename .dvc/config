@@ -1,4 +1,6 @@
 [core]
-    remote = storage
+    remote = storage_2
 ['remote "storage"']
+    url = D:\Assignment_Notes\Semester 7\MLOPs\i222141_Assignment_4\dvc_storage_simulation
+['remote "storage_2"']
     url = D:\Assignment_Notes\Semester 7\MLOPs\i222141_Assignment_4\dvc_storage_simulation

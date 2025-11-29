@@ -1,0 +1,63 @@
+name: Evaluate model
+inputs:
+- {name: test_csv, type: String}
+- {name: model_pkl, type: String}
+outputs:
+- {name: metrics, type: String}
+implementation:
+  container:
+    image: python:3.9
+    command:
+    - sh
+    - -c
+    - (PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+      'pandas' 'scikit-learn' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install
+      --quiet --no-warn-script-location 'pandas' 'scikit-learn' --user) && "$0" "$@"
+    - sh
+    - -ec
+    - |
+      program_path=$(mktemp)
+      printf "%s" "$0" > "$program_path"
+      python3 -u "$program_path" "$@"
+    - |
+      def _make_parent_dirs_and_return_path(file_path: str):
+          import os
+          os.makedirs(os.path.dirname(file_path), exist_ok=True)
+          return file_path
+
+      def evaluate_model(test_csv,
+                         model_pkl,
+                         metrics_file):
+          import pandas as pd
+          import pickle
+          from sklearn.metrics import r2_score
+
+          df = pd.read_csv(test_csv)
+          X = df.drop(columns=['medv'])
+          y = df['medv']
+
+          with open(model_pkl, 'rb') as f:
+              model = pickle.load(f)
+
+          y_pred = model.predict(X)
+          score = r2_score(y, y_pred)
+
+          with open(metrics_file, 'w') as f:
+              f.write(f"R2 Score: {score}")
+          print(f"Model R2 Score: {score}")
+
+      import argparse
+      _parser = argparse.ArgumentParser(prog='Evaluate model', description='')
+      _parser.add_argument("--test-csv", dest="test_csv", type=str, required=True, default=argparse.SUPPRESS)
+      _parser.add_argument("--model-pkl", dest="model_pkl", type=str, required=True, default=argparse.SUPPRESS)
+      _parser.add_argument("--metrics", dest="metrics_file", type=_make_parent_dirs_and_return_path, required=True, default=argparse.SUPPRESS)
+      _parsed_args = vars(_parser.parse_args())
+
+      _outputs = evaluate_model(**_parsed_args)
+    args:
+    - --test-csv
+    - {inputPath: test_csv}
+    - --model-pkl
+    - {inputPath: model_pkl}
+    - --metrics
+    - {outputPath: metrics}

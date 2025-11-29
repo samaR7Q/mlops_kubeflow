@@ -1,0 +1,54 @@
+name: Train model
+inputs:
+- {name: train_csv, type: String}
+outputs:
+- {name: model_pkl, type: String}
+implementation:
+  container:
+    image: python:3.9
+    command:
+    - sh
+    - -c
+    - (PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install --quiet --no-warn-script-location
+      'pandas' 'scikit-learn' || PIP_DISABLE_PIP_VERSION_CHECK=1 python3 -m pip install
+      --quiet --no-warn-script-location 'pandas' 'scikit-learn' --user) && "$0" "$@"
+    - sh
+    - -ec
+    - |
+      program_path=$(mktemp)
+      printf "%s" "$0" > "$program_path"
+      python3 -u "$program_path" "$@"
+    - |
+      def _make_parent_dirs_and_return_path(file_path: str):
+          import os
+          os.makedirs(os.path.dirname(file_path), exist_ok=True)
+          return file_path
+
+      def train_model(train_csv,
+                      model_pkl):
+          import pandas as pd
+          import pickle
+          from sklearn.ensemble import RandomForestRegressor
+
+          df = pd.read_csv(train_csv)
+          X = df.drop(columns=['medv']) # Assuming Boston dataset target is 'medv'
+          y = df['medv']
+
+          model = RandomForestRegressor(n_estimators=100)
+          model.fit(X, y)
+
+          with open(model_pkl, 'wb') as f:
+              pickle.dump(model, f)
+
+      import argparse
+      _parser = argparse.ArgumentParser(prog='Train model', description='')
+      _parser.add_argument("--train-csv", dest="train_csv", type=str, required=True, default=argparse.SUPPRESS)
+      _parser.add_argument("--model-pkl", dest="model_pkl", type=_make_parent_dirs_and_return_path, required=True, default=argparse.SUPPRESS)
+      _parsed_args = vars(_parser.parse_args())
+
+      _outputs = train_model(**_parsed_args)
+    args:
+    - --train-csv
+    - {inputPath: train_csv}
+    - --model-pkl
+    - {outputPath: model_pkl}

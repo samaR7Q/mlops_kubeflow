@@ -1,0 +1,4 @@
+[core]
+    remote = storage
+['remote "storage"']
+    url = D:\Assignment_Notes\Semester 7\MLOPs\i222141_Assignment_4\dvc_storage_simulation
